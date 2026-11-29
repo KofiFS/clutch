@@ -2,19 +2,19 @@
   "name": "clutch-cloud",
   "version": "0.1.0",
   "private": true,
-  "description": "Clutch cloud: sign-in (Discord, Google/YouTube, Twitch), cloud clip storage, share links, Pro subscriptions, sponsored cards.",
+  "description": "Clutch Cloud on Cloudflare Workers: sign-in (Discord, Google/YouTube, Twitch), cloud clips in R2, share links, Pro subscriptions (Stripe), sponsored cards.",
   "type": "module",
   "license": "GPL-3.0-or-later",
-  "engines": {
-    "node": ">=22.13"
-  },
   "scripts": {
-    "start": "node --no-warnings src/index.mjs",
-    "dev": "node --no-warnings --watch src/index.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
     "test": "node --test \"test/*.test.mjs\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.80.0",
     "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "wrangler": "^4.169.0"
   }
 }

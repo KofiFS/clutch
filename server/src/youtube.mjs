@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto'
 import { config } from './config.mjs'
-import { db } from './db.mjs'
+import { one, run } from './db.mjs'
 import { sign, verify } from './jwt.mjs'
 
 /**
@@ -15,13 +15,6 @@ import { sign, verify } from './jwt.mjs'
  */
 const SCOPES = 'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly'
 const callbackUrl = () => `${config.publicUrl}/auth/youtube/callback`
-
-db.exec(`CREATE TABLE IF NOT EXISTS youtube_links (
-  user_id TEXT PRIMARY KEY,
-  refresh_token TEXT NOT NULL,
-  channel TEXT,
-  created INTEGER NOT NULL
-)`)
 
 // Refresh tokens are encrypted with a key derived from JWT_SECRET (AES-256-GCM).
 const key = () => createHash('sha256').update(`yt:${config.jwtSecret}`).digest()
@@ -40,8 +33,8 @@ function open(b64) {
 
 export const youtubeEnabled = () => !!(config.providers.google.id && config.providers.google.secret)
 
-export function youtubeStatus(userId) {
-  const row = db.prepare('SELECT channel FROM youtube_links WHERE user_id = ?').get(userId)
+export async function youtubeStatus(userId) {
+  const row = await one('SELECT channel FROM youtube_links WHERE user_id = ?', userId)
   return { enabled: youtubeEnabled(), connected: !!row, channel: row?.channel ?? null }
 }
 
@@ -85,29 +78,29 @@ export async function youtubeFinish(code, state, userId) {
     const r = await fetch('https://www.googleapis.com/youtube/v3/channels?part=snippet&mine=true', { headers: { Authorization: `Bearer ${t.access_token}` } })
     channel = (await r.json()).items?.[0]?.snippet?.title ?? null
   } catch { /* name is optional */ }
-  db.prepare('INSERT INTO youtube_links (user_id, refresh_token, channel, created) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET refresh_token = excluded.refresh_token, channel = excluded.channel')
-    .run(s.sub, seal(t.refresh_token), channel, Date.now())
+  await run('INSERT INTO youtube_links (user_id, refresh_token, channel, created) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET refresh_token = excluded.refresh_token, channel = excluded.channel',
+    s.sub, seal(t.refresh_token), channel, Date.now())
   return { channel }
 }
 
 /** A fresh access token (about an hour) for the app to upload with. */
 export async function youtubeAccessToken(userId) {
-  const row = db.prepare('SELECT refresh_token FROM youtube_links WHERE user_id = ?').get(userId)
+  const row = await one('SELECT refresh_token FROM youtube_links WHERE user_id = ?', userId)
   if (!row) return null
   try {
     const t = await tokenRequest({ grant_type: 'refresh_token', refresh_token: open(row.refresh_token) })
     return { accessToken: t.access_token, expiresIn: t.expires_in ?? 3600 }
   } catch (e) {
     // Revoked on Google's side: forget it so the app shows "Connect" again.
-    if (/invalid_grant/i.test(String(e?.message))) db.prepare('DELETE FROM youtube_links WHERE user_id = ?').run(userId)
+    if (/invalid_grant/i.test(String(e?.message))) await run('DELETE FROM youtube_links WHERE user_id = ?', userId)
     throw e
   }
 }
 
 export async function youtubeDisconnect(userId) {
-  const row = db.prepare('SELECT refresh_token FROM youtube_links WHERE user_id = ?').get(userId)
+  const row = await one('SELECT refresh_token FROM youtube_links WHERE user_id = ?', userId)
   if (row) {
     try { await fetch(`https://oauth2.googleapis.com/revoke?token=${encodeURIComponent(open(row.refresh_token))}`, { method: 'POST' }) } catch { /* best effort */ }
-    db.prepare('DELETE FROM youtube_links WHERE user_id = ?').run(userId)
+    await run('DELETE FROM youtube_links WHERE user_id = ?', userId)
   }
 }
