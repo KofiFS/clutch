@@ -25,16 +25,12 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Check the cloud server starts
-        shell: pwsh
+      # Security and payment tests against a throwaway local Worker (wrangler dev, local D1 and R2).
+      - name: Cloud server tests
         working-directory: server
         run: |
-          $env:DEV_LOGIN = '1'; $env:DATA_DIR = "$env:RUNNER_TEMP\clutch-cloud"
-          $p = Start-Process node -ArgumentList '--no-warnings','src/index.mjs' -PassThru -NoNewWindow
-          Start-Sleep 3
-          $r = Invoke-RestMethod http://127.0.0.1:8787/health
-          Stop-Process $p.Id
-          if (-not $r.ok) { throw 'server health check failed' }
+          npm ci
+          npm test
 
       - name: Bundle FFmpeg
         shell: pwsh
