@@ -1,7 +1,7 @@
 <#
   Puts ffmpeg.exe and ffprobe.exe into resources/ffmpeg so the installer can bundle them.
 
-    pwsh scripts/fetch-ffmpeg.ps1             # download the FFmpeg 9.0 GPL build (BtbN, used by CI)
+    pwsh scripts/fetch-ffmpeg.ps1             # download the FFmpeg 9.1 GPL build (BtbN, used by CI)
     pwsh scripts/fetch-ffmpeg.ps1 -FromPath   # copy the ffmpeg already installed on this PC
 
   The build must include ddagrab (desktop duplication) and the NVENC/AMF/QSV encoders.
@@ -45,9 +45,9 @@ if ($FromPath) {
   exit 0
 }
 
-# The 9.0 release branch, never "master": nightly master builds change options without notice
+# A release branch (9.1; BtbN drops a branch once the next one ships, 9.0 went in 2026-11), never "master": nightly master builds change options without notice
 # (2026-10-15 made -thread_queue_size output-only, which broke every recording).
-$url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.0-latest-win64-gpl-9.0.zip'
+$url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n9.1-latest-win64-gpl-9.1.zip'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("ffmpeg-" + [guid]::NewGuid())
 New-Item -ItemType Directory $tmp | Out-Null
 try {
