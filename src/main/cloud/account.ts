@@ -154,14 +154,20 @@ export class CloudAccount extends EventEmitter<{ change: [AccountState] }> {
     }
   }
 
-  /** Browser sign-in: the server sends the token back to a one-time loopback URL. */
+  /**
+   * Browser sign-in: the server sends a one-time code back to a one-time loopback URL, and the app
+   * swaps it for the session token over a direct request (so the token never sits in a browser address).
+   */
   async signIn(provider: string): Promise<AccountState> {
     const base = this.base()
     if (!base) throw new Error('Cloud is not set up yet')
     const q = await this.loopback('/done', async (redirect) => `${base}/auth/${encodeURIComponent(provider)}/start?redirect=${encodeURIComponent(redirect)}`, 'You are signed in. You can close this tab.')
-    const token = q.get('token')
-    if (!token) throw new Error('Sign-in failed')
-    this.saveToken(token)
+    const code = q.get('code')
+    if (!code) throw new Error('Sign-in failed')
+    const r = await fetch(`${base}/auth/exchange`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code }), signal: AbortSignal.timeout(15000) })
+    const j = (await r.json().catch(() => ({}))) as { token?: string; error?: string }
+    if (!r.ok || !j.token) throw new Error(j.error ?? 'Sign-in failed')
+    this.saveToken(j.token)
     await this.refresh()
     return this.state
   }
@@ -172,7 +178,9 @@ export class CloudAccount extends EventEmitter<{ change: [AccountState] }> {
     return this.api<{ channel: string | null }>('POST', '/api/youtube/finish', { code: q.get('code'), state: q.get('state') })
   }
 
+  /** Signs out here and cancels the session on the server, so a copied token stops working too. */
   signOut() {
+    if (this.token) void this.api('POST', '/api/sessions/revoke').catch(() => undefined)
     this.saveToken(null)
     this.set({ signedIn: false, user: undefined, plan: undefined, usage: undefined, error: undefined })
   }
@@ -221,7 +229,8 @@ export class CloudAccount extends EventEmitter<{ change: [AccountState] }> {
         }
       } catch { /* offline: fall through */ }
     }
-    const pool = HOUSE_ADS.filter((a) => a.placements.includes(placement))
+    // Without a cloud server Pro cannot be bought, so the Pro card is left out.
+    const pool = HOUSE_ADS.filter((a) => a.placements.includes(placement) && (base || a.url !== 'clutch://pro'))
     return pool.length ? [pool[Math.floor(Math.random() * pool.length)]] : []
   }
 

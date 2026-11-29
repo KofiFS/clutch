@@ -73,7 +73,7 @@ function score(q: string, item: Item): number {
 }
 
 export function CommandPalette({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const { settings, save, status, setPage, goTo, openClip, start, stop, clipNow, setLibraryPreset } = useStore()
+  const { settings, account, save, status, setPage, goTo, openClip, start, stop, clipNow, setLibraryPreset } = useStore()
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
   const [clips, setClips] = useState<Clip[]>([])
@@ -115,14 +115,16 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
       toggle('AI screen watching', s.vision.enabled, (v) => void save({ vision: { ...s.vision, enabled: v } }), 'vision ai trigger'),
     ]
     const pages: Item[] = PAGES.map((p) => ({ id: `p-${p.page}`, group: 'Pages', label: p.label, keywords: p.keywords, icon: <ArrowRight size={16} />, run: () => setPage(p.page) }))
-    const setts: Item[] = SETTINGS.map((x) => ({ id: `s-${x.label}`, group: 'Settings', label: x.label, sub: PAGES.find((p) => p.page === x.page)?.label, keywords: x.keywords, icon: <SettingsIcon size={16} />, run: () => goSetting(x.page, x.find) }))
+    // No cloud server means no Pro to buy, so the Account entry drops the Pro name and keywords.
+    const shown = SETTINGS.map((x) => (account.serverUrl || x.find !== 'Account' ? x : { ...x, label: 'Account', keywords: 'login sign in discord google cloud' }))
+    const setts: Item[] = shown.map((x) => ({ id: `s-${x.label}`, group: 'Settings', label: x.label, sub: PAGES.find((p) => p.page === x.page)?.label, keywords: x.keywords, icon: <SettingsIcon size={16} />, run: () => goSetting(x.page, x.find) }))
     const gameItems: Item[] = games.filter((g) => g.name !== 'Desktop').map((g) => ({
       id: `g-${g.name}`, group: 'Games', label: g.name, sub: `${g.count} clip${g.count > 1 ? 's' : ''}`, keywords: g.process,
       icon: <GameIcon src={g.icon ? fileUrl(g.icon) : undefined} name={g.name} size={18} />,
       run: () => { setLibraryPreset({ game: g.name }); setPage('library') }
     }))
     return [...actions, ...pages, ...setts, ...gameItems]
-  }, [settings, status.running, status.paused, status.longRecording, games]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [settings, account.serverUrl, status.running, status.paused, status.longRecording, games]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const query = q.trim().toLowerCase()
   const ranked = items
