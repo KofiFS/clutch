@@ -197,3 +197,26 @@ test.describe('your cloud', () => {
     await expect(page.getByRole('button', { name: /Save to my cloud/ })).toBeVisible()
   })
 })
+
+test.describe('no cloud server (the Store build)', () => {
+  test('Pro is never offered, since there is nothing to buy', async ({ clutch }) => {
+    const { page } = clutch
+    // The built-in sponsored cards never include the Pro card.
+    const ids = await page.evaluate(async () => {
+      const seen = new Set<string>()
+      for (let i = 0; i < 40; i++) for (const a of await (window as CF).cf.ads.get(i % 2 ? 'home' : 'library')) seen.add(a.id)
+      return [...seen]
+    })
+    expect(ids).not.toContain('pro-upgrade')
+    // Settings → Account and the search palette don't mention Pro.
+    await goTo(page, 'Settings')
+    await expect(page.getByText('Cloud is not set up in this build yet.', { exact: false })).toBeVisible()
+    await expect(page.getByText(/Clutch Pro/)).toHaveCount(0)
+    await page.keyboard.press('Control+k')
+    const search = page.getByPlaceholder('Search settings, clips, games, actions…')
+    await expect(search).toBeVisible()
+    await search.fill('pro')
+    await expect(page.getByText('Per-game profiles')).toBeVisible() // the palette is open and searching
+    await expect(page.getByText('Account & Clutch Pro')).toHaveCount(0)
+  })
+})

@@ -76,6 +76,8 @@ export function ProDialog() {
   const { proOpen, setProOpen, account, signIn } = useStore()
   const toast = useToast()
   const isPro = account.plan?.id === 'pro'
+  // Pro is a cloud plan: with no cloud server there is nothing to buy, so the page never shows.
+  if (!account.serverUrl) return null
   const upgrade = async () => {
     if (!account.signedIn) { setProOpen(false); signIn('Sign in first, then you can upgrade to Pro.'); return }
     try { await window.cf.account.checkout(); toast.push({ kind: 'info', title: 'Checkout opened in your browser', body: 'Your plan updates here as soon as payment goes through.' }) }
@@ -128,7 +130,7 @@ export function AccountSection() {
   const cap = account.plan?.storageBytes ?? 0
   const isPro = account.plan?.id === 'pro'
   return (
-    <Section title="Account" icon={<UserRound size={16} />} desc="Only needed for cloud features: share links, cloud storage, auto-uploads and Pro. Recording works without it." right={isPro ? <Badge tone="warn"><Crown size={11} /> Pro</Badge> : account.signedIn ? <Badge>Free</Badge> : undefined}>
+    <Section title="Account" icon={<UserRound size={16} />} desc={`Only needed for cloud features: share links, cloud storage${account.serverUrl ? ', auto-uploads and Pro' : ' and auto-uploads'}. Recording works without it.`} right={isPro ? <Badge tone="warn"><Crown size={11} /> Pro</Badge> : account.signedIn ? <Badge>Free</Badge> : undefined}>
       {account.signedIn && account.user ? (
         <div className="space-y-4">
           <div className="flex items-center gap-4">
@@ -155,7 +157,7 @@ export function AccountSection() {
               [<Cloud size={15} key="c" />, 'Share links that play right in Discord and browsers'],
               [<Gamepad2 size={15} key="g" />, 'Cloud space for your best clips (2 GB free)'],
               [<Youtube size={15} key="y" />, 'Scheduled auto-uploads'],
-              [<Crown size={15} key="p" />, 'Clutch Pro: 100 GB, links that never expire, no sponsors']
+              ...(account.serverUrl ? [[<Crown size={15} key="p" />, 'Clutch Pro: 100 GB, links that never expire, no sponsors']] : [])
             ].map(([icon, text], i) => <li key={i} className="flex items-center gap-2.5"><span className="text-accent">{icon}</span>{text}</li>)}
           </ul>
           {account.serverUrl ? <ProviderButtons /> : <p className="text-sm text-ink-3">Cloud is not set up in this build yet. If you run your own Clutch server, enter it below.</p>}
