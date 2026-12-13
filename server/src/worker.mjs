@@ -94,7 +94,8 @@ const MAX_THUMB_BYTES = 2 * 1024 ** 2
 
 const loadAds = () => adsFile.ads ?? []
 function pickAds(placement, count) {
-  const pool = loadAds().filter((a) => !placement || (a.placements ?? []).includes(placement))
+  // The Pro card only while Pro can actually be bought (live Stripe keys).
+  const pool = loadAds().filter((a) => (!placement || (a.placements ?? []).includes(placement)) && (a.url !== 'clutch://pro' || billingEnabled()))
   const out = []
   while (pool.length && out.length < count) {
     const total = pool.reduce((n, a) => n + (a.weight ?? 1), 0)

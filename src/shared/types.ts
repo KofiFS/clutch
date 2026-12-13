@@ -150,16 +150,21 @@ export interface DiscordSettings {
 }
 
 /**
- * The official Clutch cloud server. Leave empty until you deploy server/ somewhere;
- * people can also point the app at their own server under Settings → Account.
+ * The official Clutch cloud server (server/, on Cloudflare Workers). Empty would hide every cloud
+ * feature and Pro; people can also point the app at their own server under Settings → Account.
  */
-export const OFFICIAL_CLOUD_URL = ''
+export const OFFICIAL_CLOUD_URL = 'https://cloud.kofifshang.dev'
 
 export interface CloudSettings {
   /** Clutch cloud server URL (sign-in, share links, cloud storage, Pro). */
   serverUrl: string
   /** Pro: upload favorited clips to the cloud automatically. */
   backupFavorites: boolean
+  /**
+   * Set once the official server has been filled in. 0.1.9 and older saved an empty serverUrl (there
+   * was no server yet); those get the official one once, and an address cleared later stays cleared.
+   */
+  officialSet?: boolean
 }
 
 /** "Your cloud": copies of clips in a folder the user's own cloud app syncs. No Clutch account involved. */
@@ -598,7 +603,7 @@ export const DEFAULT_SETTINGS: Settings = {
     miniWidgetAnchor: null
   },
   // Nothing is uploaded to Clutch's servers unless the user turns backup on.
-  cloud: { serverUrl: OFFICIAL_CLOUD_URL, backupFavorites: false },
+  cloud: { serverUrl: OFFICIAL_CLOUD_URL, backupFavorites: false, officialSet: true },
   ownCloud: { enabled: false, folder: '', provider: '', mode: 'favorites' },
   blocklist: [],
   extraGames: [],

@@ -35,7 +35,10 @@ export function loadConfig(env) {
       priceId: e('STRIPE_PRICE_ID'),
       webhookSecret: e('STRIPE_WEBHOOK_SECRET'),
       // Stripe Tax works out and collects VAT / sales tax at checkout. Needs Stripe Tax set up in the dashboard.
-      automaticTax: e('STRIPE_AUTOMATIC_TAX', '1') === '1'
+      automaticTax: e('STRIPE_AUTOMATIC_TAX', '1') === '1',
+      // Test-mode keys (sk_test_) only sell Pro when this is 1: local testing, or a short test on the
+      // live server. Otherwise the app's Upgrade button stays off until live keys are in.
+      allowTestKeys: e('STRIPE_ALLOW_TEST_KEYS', '0') === '1'
     },
     // Optional: AI features for signed-in users without their own key.
     anthropicKey: e('ANTHROPIC_API_KEY'),

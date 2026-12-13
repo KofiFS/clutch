@@ -110,6 +110,17 @@ export class CloudAccount extends EventEmitter<{ change: [AccountState] }> {
     }
   }
 
+  /** Whether this server sells Pro right now (it has live payment keys). Unknown (offline) counts as no. */
+  async proOnSale(): Promise<boolean> {
+    if (!this.base()) return false
+    try {
+      const r = await fetch(`${this.base()}/api/plans`, { signal: AbortSignal.timeout(4000) })
+      return ((await r.json()) as { billing?: boolean }).billing === true
+    } catch {
+      return false
+    }
+  }
+
   async providers(): Promise<{ id: string; label: string }[]> {
     if (!this.base()) return []
     try {
@@ -229,8 +240,8 @@ export class CloudAccount extends EventEmitter<{ change: [AccountState] }> {
         }
       } catch { /* offline: fall through */ }
     }
-    // Without a cloud server Pro cannot be bought, so the Pro card is left out.
-    const pool = HOUSE_ADS.filter((a) => a.placements.includes(placement) && (base || a.url !== 'clutch://pro'))
+    // Offline or no server: Pro cannot be bought from here, so the Pro card is left out.
+    const pool = HOUSE_ADS.filter((a) => a.placements.includes(placement) && a.url !== 'clutch://pro')
     return pool.length ? [pool[Math.floor(Math.random() * pool.length)]] : []
   }
 

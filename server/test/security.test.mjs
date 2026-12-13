@@ -74,7 +74,9 @@ before(async () => {
 })
 after(() => {
   for (const p of procs) killTree(p)
-  fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
+  // The killed workers can hold their cache files a moment longer on Windows. A leftover temp
+  // folder is harmless, so cleanup never fails the run.
+  try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) } catch { /* left in %TEMP% */ }
 })
 
 test('DEV_LOGIN refuses to run on a public URL', async () => {
@@ -192,6 +194,22 @@ test('checkout is refused while Stripe is not set up', async () => {
   const t = await signIn('kim')
   assert.equal((await api(t, 'POST', '/api/billing/checkout')).status, 503)
   assert.equal((await fetch(`${base}/api/billing/checkout`, { method: 'POST' })).status, 401, 'no account, no checkout')
+})
+
+test('test-mode Stripe keys only sell Pro when allowed', async () => {
+  const { config } = await import('../src/config.mjs')
+  const { billingEnabled } = await import('../src/billing.mjs')
+  const saved = config.stripe
+  try {
+    config.stripe = { secretKey: 'sk_test_x', priceId: 'price_x', allowTestKeys: false }
+    assert.equal(billingEnabled(), false, 'test key on a server that does not allow them')
+    config.stripe = { secretKey: 'sk_test_x', priceId: 'price_x', allowTestKeys: true }
+    assert.equal(billingEnabled(), true)
+    config.stripe = { secretKey: 'sk_live_x', priceId: 'price_x', allowTestKeys: false }
+    assert.equal(billingEnabled(), true)
+    config.stripe = { secretKey: 'sk_live_x', priceId: '', allowTestKeys: false }
+    assert.equal(billingEnabled(), false, 'no price')
+  } finally { config.stripe = saved }
 })
 
 test('Stripe webhooks: unsigned or forged events are refused', async () => {

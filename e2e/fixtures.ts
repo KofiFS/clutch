@@ -47,7 +47,8 @@ export function makeWorld() {
     voiceCommands: { enabled: false },
     hype: { enabled: false },
     storage: { shrink: 'off', maxGB: 0 },
-    cloud: { serverUrl: '' }
+    // No cloud server: tests stay offline. officialSet keeps the 0.2.0 one-time switch from filling it in.
+    cloud: { serverUrl: '', officialSet: true }
   }, null, 2))
   return { dir, userData, clipsDir, cloudDir, clips, cleanup: () => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) }
 }

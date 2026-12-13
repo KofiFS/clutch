@@ -76,11 +76,16 @@ Use this if SignPath says no, or if you want "Clutch" or your own name shown as 
 
 ## 3. Cloud server (share links, sign-in, Pro, AI features)
 
-1. A small VPS (2 vCPU / 4 GB is plenty) with Node 22.13+, and a domain pointing at it with HTTPS.
-2. `cd server && npm install`, copy `.env.example` to `.env`, set `PUBLIC_URL` and a long random
-   `JWT_SECRET`.
-3. Storage: a Cloudflare R2 bucket and API token → `STORAGE=s3` and the `S3_*` values.
-4. Set `OFFICIAL_CLOUD_URL` in `src/shared/types.ts` to your server's URL so the app uses it.
+The official server is live at **https://cloud.kofifshang.dev**: `server/` running on Cloudflare
+Workers, with a D1 database (`clutch-cloud`) and an R2 bucket (`clutch-clips`). Free tier first,
+then pay as you go. Details and local testing: `server/README.md`.
+
+1. Deploy: `cd server && npx wrangler deploy` (the custom domain is in `wrangler.jsonc`).
+2. Secrets live on Cloudflare, never in the repo: `npx wrangler secret put NAME`, or the dashboard
+   (Workers → clutch-cloud → Settings → Variables and Secrets, type Secret). Set now: `JWT_SECRET`,
+   `DISCORD_CLIENT_ID/SECRET`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRICE_ID`.
+3. `OFFICIAL_CLOUD_URL` in `src/shared/types.ts` points the app at it (since 0.2.0). Copies saved
+   by 0.1.9 had an empty address and get this one once; see `officialSet`.
 
 ## 4. Sign-in and YouTube
 
@@ -97,8 +102,12 @@ Use this if SignPath says no, or if you want "Clutch" or your own name shown as 
 
 ## 5. Payments (Clutch Pro)
 
-Stripe account → product "Clutch Pro" with a monthly (and optionally yearly) price → webhook to
-`PUBLIC_URL/webhooks/stripe` → `STRIPE_SECRET_KEY`, `STRIPE_PRICE_ID`, `STRIPE_WEBHOOK_SECRET`.
+Stripe account "Clutch" (separate from your other Stripe accounts). Its sandbox is fully set up and
+tested end to end: product "Clutch Pro" $4.99/month, Stripe Tax (prices include tax), webhook to
+`https://cloud.kofifshang.dev/webhooks/stripe` (checkout.session.completed,
+customer.subscription.updated, customer.subscription.deleted), customer portal with cancel at period
+end. To take real money: activate payments on the account, set the public business name, recreate
+product, tax, webhook and portal in live mode, then replace the three `STRIPE_*` secrets with live ones.
 
 ## 6. AI features through accounts (optional)
 

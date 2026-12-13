@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, Cloud, Crown, Gamepad2, Loader2, LogOut, MessageSquare, Sparkles, Twitch, UserRound, X, Youtube } from 'lucide-react'
 import type { AdCard } from '../../../shared/types'
-import { PLAN_ROWS } from '../../../shared/types'
+import { OFFICIAL_CLOUD_URL, PLAN_ROWS } from '../../../shared/types'
 import { fmtBytes, useStore } from '../lib/store'
 import { Badge, Field, Modal, Progress, Section, Toggle } from './ui'
 import { useToast } from './Toasts'
@@ -76,6 +76,9 @@ export function ProDialog() {
   const { proOpen, setProOpen, account, signIn } = useStore()
   const toast = useToast()
   const isPro = account.plan?.id === 'pro'
+  // Asked each time the page opens: the server sells Pro once it has live payment keys.
+  const [onSale, setOnSale] = useState<boolean | null>(null)
+  useEffect(() => { if (proOpen) { setOnSale(null); void window.cf.account.proOnSale().then(setOnSale) } }, [proOpen, account.serverUrl])
   // Pro is a cloud plan: with no cloud server there is nothing to buy, so the page never shows.
   if (!account.serverUrl) return null
   const upgrade = async () => {
@@ -109,11 +112,20 @@ export function ProDialog() {
           </div>
         </div>
         <div className="flex items-center justify-between">
-          <p className="text-xs text-ink-3">Cancel any time. Your clips on your PC are never affected.</p>
+          <p className="text-xs text-ink-3">
+            Cancel any time. Your clips on your PC are never affected.
+            {onSale && account.serverUrl === OFFICIAL_CLOUD_URL && (
+              <> Paying means you agree to the <button className="underline hover:text-ink-2" onClick={() => void window.cf.system.openExternal('https://kofifshang.dev/clutch/terms')}>terms</button>.</>
+            )}
+          </p>
           {isPro ? (
             <button className="btn" onClick={() => void window.cf.account.portal()}>Manage subscription</button>
           ) : (
-            <button className="btn-primary px-6" onClick={() => void upgrade()} disabled={!!account.signedIn && account.billing?.enabled === false} title={account.billing?.enabled === false ? 'Payments are not set up on this server yet' : ''}><Sparkles size={16} /> Upgrade to Pro</button>
+            onSale === false ? (
+              <button className="btn px-6" disabled title="Pro isn't on sale yet. Everything else in Clutch works now.">Coming soon</button>
+            ) : (
+              <button className="btn-primary px-6" onClick={() => void upgrade()} disabled={onSale === null}><Sparkles size={16} /> Upgrade to Pro</button>
+            )
           )}
         </div>
       </div>

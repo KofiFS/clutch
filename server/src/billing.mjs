@@ -17,7 +17,12 @@ async function stripe(path, params) {
   return j
 }
 
-export const billingEnabled = () => !!(config.stripe.secretKey && config.stripe.priceId)
+/** Pro can be bought: a price, and a live key (or test keys, when STRIPE_ALLOW_TEST_KEYS=1). */
+export const billingEnabled = () => {
+  const { secretKey, priceId, allowTestKeys } = config.stripe
+  if (!secretKey || !priceId) return false
+  return /^(sk|rk)_live_/.test(secretKey) || allowTestKeys
+}
 
 export async function checkoutUrl(user) {
   const tax = config.stripe.automaticTax

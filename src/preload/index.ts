@@ -48,6 +48,7 @@ const api = {
     get: (): Promise<AccountState> => ipcRenderer.invoke('account:get'),
     refresh: (): Promise<AccountState> => ipcRenderer.invoke('account:refresh'),
     providers: (): Promise<{ id: string; label: string }[]> => ipcRenderer.invoke('account:providers'),
+    proOnSale: (): Promise<boolean> => ipcRenderer.invoke('account:proOnSale'),
     signIn: (provider: string): Promise<AccountState> => ipcRenderer.invoke('account:signIn', provider),
     lastAuthUrl: (): Promise<string> => ipcRenderer.invoke('account:lastAuthUrl'),
     signOut: (): Promise<void> => ipcRenderer.invoke('account:signOut'),

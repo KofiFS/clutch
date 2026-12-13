@@ -513,6 +513,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('account:get', () => account.state)
   ipcMain.handle('account:refresh', async () => { await account.refresh(); return account.state })
   ipcMain.handle('account:providers', () => account.providers())
+  ipcMain.handle('account:proOnSale', () => account.proOnSale())
   ipcMain.handle('account:signIn', async (_e, provider: string) => { const st = await account.signIn(provider); showWindow(); return st })
   ipcMain.handle('account:lastAuthUrl', () => account.lastAuthUrl)
   ipcMain.handle('account:signOut', () => account.signOut())

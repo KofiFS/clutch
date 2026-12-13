@@ -18,6 +18,8 @@ TWITCH_CLIENT_SECRET=
 STRIPE_SECRET_KEY=
 STRIPE_PRICE_ID=
 STRIPE_WEBHOOK_SECRET=
+# Test keys only sell Pro with this on (the live server leaves it off until it has live keys).
+STRIPE_ALLOW_TEST_KEYS=1
 # 1 = Stripe Tax adds VAT / sales tax at checkout (needs Stripe Tax set up in the dashboard).
 STRIPE_AUTOMATIC_TAX=0
 
