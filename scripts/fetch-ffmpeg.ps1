@@ -16,8 +16,16 @@ $ErrorActionPreference = 'Stop'
 function Test-ClutchFfmpeg([string]$ff) {
   $problems = @()
   $probe = { param($argList) $p = Start-Process -FilePath $ff -ArgumentList $argList -NoNewWindow -Wait -PassThru -RedirectStandardError "$env:TEMP\ffcheck.txt" -RedirectStandardOutput "$env:TEMP\ffcheck.out"; $p.ExitCode }
-  # Input options exactly as the recorder uses them, before an input.
-  if ((& $probe '-hide_banner -loglevel error -thread_queue_size 2048 -f lavfi -i anullsrc=r=48000:cl=stereo -t 0.2 -c:a aac -f mpegts NUL') -ne 0) { $problems += "input options rejected: $(Get-Content $env:TEMP\ffcheck.txt -Raw)" }
+  # Input queue option, decided the same way as inputQueueArgs() in src/main/capture/ffmpeg.ts:
+  # FFmpeg <= 9.0 takes -thread_queue_size before an input; 9.1+ refuses it there, so the recorder drops it.
+  $queue = '-thread_queue_size 2048 '
+  if ((& $probe "-hide_banner -loglevel error $queue-f lavfi -i anullsrc=r=48000:cl=stereo -t 0.05 -f null -") -ne 0 -and (Get-Content $env:TEMP\ffcheck.txt -Raw) -match 'thread_queue_size') { $queue = '' }
+  Write-Host ("Input queue option: " + $(if ($queue) { 'accepted before inputs (FFmpeg <= 9.0), recorder passes it' } else { 'refused before inputs (FFmpeg 9.1+), recorder leaves it out' }))
+  # A recording in the recorder's shape: raw s16le audio (as from the system/app audio pipes) and a
+  # second audio input, both with the chosen input options, mixed, plus video, into mpegts segments.
+  $pcm = "$env:TEMP\ffcheck.pcm"
+  [IO.File]::WriteAllBytes($pcm, (New-Object byte[] (48000 * 4)))
+  if ((& $probe "-hide_banner -loglevel error -y -f s16le -ar 48000 -ac 2 $queue-i `"$pcm`" -f lavfi $queue-i anullsrc=r=48000:cl=stereo -f lavfi -i testsrc2=s=320x180:r=30 -filter_complex `"[0:a]asetpts=PTS-STARTPTS[a0];[1:a]asetpts=PTS-STARTPTS[a1];[a0][a1]amix=inputs=2:duration=first:normalize=0[a]`" -map 2:v -map [a] -t 1 -c:v libx264 -c:a aac -f segment -segment_time 2 -segment_format mpegts -reset_timestamps 1 `"$env:TEMP\ffcheckq%03d.ts`"") -ne 0) { $problems += "recording with the recorder's input options failed: $(Get-Content $env:TEMP\ffcheck.txt -Raw)" }
   if ((& $probe "-hide_banner -loglevel error -f lavfi -i testsrc2=s=320x180:r=30 -t 1 -c:v libx264 -g 60 -force_key_frames expr:gte(t,n_forced*2) -f segment -segment_time 2 -segment_format mpegts -reset_timestamps 1 `"$env:TEMP\ffcheck%03d.ts`"") -ne 0) { $problems += "segment recording rejected: $(Get-Content $env:TEMP\ffcheck.txt -Raw)" }
   $filters = (& $ff -hide_banner -filters 2>&1) -join "`n"
   foreach ($f in 'ddagrab', 'gfxcapture', 'astats', 'amix') { if ($filters -notmatch "\b$f\b") { $problems += "missing filter $f" } }
@@ -45,10 +53,12 @@ if ($FromPath) {
   exit 0
 }
 
-# Pinned to an exact FFmpeg 9.0 build from a BtbN month-end release (those are kept long-term;
-# the rolling "latest" links get replaced). Not 9.1 or master: both made -thread_queue_size output-only,
-# which breaks every recording (master did it on 2026-10-15, the 9.1 branch in 2026-11).
-# (2026-10-15 made -thread_queue_size output-only, which broke every recording).
+# Pinned to an exact FFmpeg build from a BtbN month-end release (month-end releases are kept
+# long-term; the rolling "latest" links get replaced, so never point this at them).
+# 9.0.2 is what every Clutch recording so far has been made with. The recorder also works with 9.1,
+# which made -thread_queue_size output-only (it probes and leaves the option out, see inputQueueArgs),
+# and the same month-end release keeps a 9.1 build for when Clutch moves to it:
+#   autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-gpl-9.1.zip
 $url = 'https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-10-31-12-59/ffmpeg-n9.0.2-39-g7adfbe40dc-win64-gpl-9.0.zip'
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("ffmpeg-" + [guid]::NewGuid())
 New-Item -ItemType Directory $tmp | Out-Null
