@@ -274,7 +274,8 @@ export class Recorder extends EventEmitter<RecorderEvents> {
       this.status.since = new Date(opts.resume?.sinceMs ?? Date.now()).toISOString()
       const monW = Math.round(d.size.width * d.scaleFactor)
       const monH = Math.round(d.size.height * d.scaleFactor)
-      const { source, label, fallback } = await this.resolveArea(capture, d, monW, monH)
+      const { source, label, fallback, proc } = await this.resolveArea(capture, d, monW, monH)
+      this.windowProc = null
       // A missing mic would make FFmpeg fail to start at all, so leave unplugged ones out.
       const wanted = (capture.audioSources ?? []).filter((x) => x.enabled && x.kind === 'mic' && x.device)
       if (wanted.length) {
@@ -293,12 +294,13 @@ export class Recorder extends EventEmitter<RecorderEvents> {
           this.log('info', `Window capture was not available for this window, recording its area of the screen instead`)
           this.status.areaLabel = fallback.label
           await this.buffer.start(capture, fallback.source, { restart: true })
-        }
+        } else this.windowProc = proc ?? null // still on window capture
       }
       this.activeCapture = capture
       // "Game window" mode remembers which game it is recording, so a game that appears later
       // (the recording began on the whole screen) moves the recording to its window.
-      const gameArea = !!(source.window || source.crop)
+      // proc: the game's own area was found (its window, or its monitor when it fills it).
+      const gameArea = !!(source.window || source.crop || proc)
       this.activeGameProc = (capture.area?.kind ?? 'monitor') === 'game' ? (this.game.isGame && gameArea ? this.game.process : '') : null
       this.lastAreaTry = Date.now()
       this.autoStarted = reason === 'auto'
@@ -366,7 +368,7 @@ export class Recorder extends EventEmitter<RecorderEvents> {
    * What to record. Window modes capture the window itself (any monitor, nothing on top of it gets
    * in); `fallback` crops that window's area out of the monitor it is actually on.
    */
-  private async resolveArea(capture: CaptureSettings, d: Electron.Display, monW: number, monH: number): Promise<{ source: CaptureSource; label: string; fallback?: { source: CaptureSource; label: string } }> {
+  private async resolveArea(capture: CaptureSettings, d: Electron.Display, monW: number, monH: number): Promise<{ source: CaptureSource; label: string; fallback?: { source: CaptureSource; label: string }; proc?: string }> {
     const area = capture.area ?? { kind: 'monitor' }
     const even = (n: number) => Math.max(2, Math.floor(n / 2) * 2)
     const evenOff = (n: number) => Math.floor(n / 2) * 2
@@ -409,8 +411,9 @@ export class Recorder extends EventEmitter<RecorderEvents> {
       const outputIdx = await outputIndexFor(md)
       const fallback = { source: { width: mW, height: mH, crop, outputIdx } as CaptureSource, label: crop ? `${name} area ${crop.w}x${crop.h}` : `${name} (fullscreen)` }
       // CLUTCH_NO_WGC=1 forces the screen-crop path (troubleshooting).
-      if (!r.hwnd || process.env.CLUTCH_NO_WGC) return fallback
-      return { source: { width: even(r.w), height: even(r.h), window: { hwnd: r.hwnd } }, label: `${name} window`, fallback }
+      // Window capture already gave no video for this game (exclusive fullscreen): use the screen.
+      if (!r.hwnd || process.env.CLUTCH_NO_WGC || this.screenOnly.has(proc)) return { ...fallback, proc }
+      return { source: { width: even(r.w), height: even(r.h), window: { hwnd: r.hwnd } }, label: `${name} window`, fallback, proc }
     }
     return { source: whole, label: 'Full screen' }
   }
@@ -628,6 +631,14 @@ export class Recorder extends EventEmitter<RecorderEvents> {
   }
 
   private stallCount = 0
+  /** The process whose window the running recording captures (Windows Graphics Capture), if any. */
+  private windowProc: string | null = null
+  /**
+   * Games whose window capture started but delivered no video, so they are recorded from the screen
+   * (their area of the monitor they are on) for the rest of this run. Exclusive fullscreen games often
+   * give window capture nothing, and a game minimized by clicking another monitor gives it nothing too.
+   */
+  private screenOnly = new Set<string>()
   /** The recorder is alive but hasn't finished a segment in a while: restart it, give up after three in a row. */
   private async onStall(seconds: number, stderr: string) {
     if (!this.status.running || this.starting || this.paused) return
@@ -640,14 +651,26 @@ export class Recorder extends EventEmitter<RecorderEvents> {
       return
     }
     const tail = stderr.split(/\r?\n/).filter((l) => /error|failed|invalid|lost|denied|timeout|dropping/i.test(l)).slice(-3).join(' | ')
+    const reason = this.autoStarted ? 'auto' : 'manual'
+    // Window capture of a game that gives no video: retrying it won't help. Record the game's
+    // area of the screen instead (desktop duplication sees exclusive fullscreen games).
+    const win = this.windowProc
+    if (win && !this.screenOnly.has(win)) {
+      this.screenOnly.add(win)
+      this.log('info', `Window capture got no video for ${seconds}s${tail ? ` (${tail})` : ''}, which happens with exclusive fullscreen games. Recording the game from the screen instead.`)
+      await this.buffer.stop()
+      if (await this.start(reason)) this.emit('notice', { title: 'Recording from the screen', sub: 'Window capture got no picture from the game', kind: 'info' })
+      return
+    }
     this.stallCount++
     this.log('error', `Recording stalled: no new video for ${seconds}s${tail ? ` (${tail})` : ''}. Restarting the recorder.`)
-    const reason = this.autoStarted ? 'auto' : 'manual'
     await this.buffer.stop()
     if (this.stallCount >= 3) {
       this.stallCount = 0
-      this.noteStartFailure('the recorder keeps stalling')
-      this.emit('notice', { title: 'Recording stopped', sub: 'It kept stalling. Open Clutch for details.', kind: 'error' })
+      this.noteStartFailure('the recorder keeps stalling (no new video). If the game is in exclusive fullscreen, switch it to borderless')
+      this.status.lastError = 'Recording kept stalling: no new video from the screen. If the game is in exclusive fullscreen, switch it to borderless or windowed fullscreen.'
+      this.pushStatus()
+      this.emit('notice', { title: 'Recording stopped', sub: 'It kept stalling. Try borderless or windowed fullscreen in the game.', kind: 'error' })
       return
     }
     if (await this.start(reason)) this.emit('notice', { title: 'Recording restarted', sub: 'Clutch recovered from a stall', kind: 'info' })
@@ -811,6 +834,11 @@ export class Recorder extends EventEmitter<RecorderEvents> {
   async clipRange(startMs: number, endMs: number, trigger: TriggerSource, meta: { event?: string; title?: string; hypeDb?: number } = {}) {
     if (!this.buffer.running && !this.paused) {
       this.log('error', 'Cannot clip: recording is not running')
+      // Say so when someone pressed the hotkey; a silent log line looks like a broken hotkey.
+      if (trigger === 'hotkey' || trigger === 'manual') {
+        const why = this.status.lastError ? 'It stopped after an error. Open Clutch to see why.' : 'Start recording first, or open a game.'
+        this.emit('notice', { title: 'Nothing to clip: Clutch isn\'t recording', sub: why, kind: 'error' })
+      }
       return
     }
     const blocked = this.status.recordingBlocked

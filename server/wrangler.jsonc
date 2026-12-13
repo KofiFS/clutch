@@ -1,0 +1,32 @@
+{
+  // Clutch Cloud on Cloudflare: a Worker for the API and share pages, D1 for accounts and clips,
+  // R2 for the video files (no download fees, so share links cost nothing to watch).
+  // Local: `npm run dev`. Deploy: `npm run deploy`. Secrets: `npx wrangler secret put NAME` (see README).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "clutch-cloud",
+  "main": "src/worker.mjs",
+  "compatibility_date": "2026-11-01",
+  // node:crypto (HMAC, AES-GCM) and Buffer, used for tokens and the YouTube token vault.
+  "compatibility_flags": ["nodejs_compat"],
+  "routes": [{ "pattern": "cloud.kofifshang.dev", "custom_domain": true }],
+  "workers_dev": false,
+  "d1_databases": [{ "binding": "DB", "database_name": "clutch-cloud", "database_id": "01ef5541-98fd-473f-a195-500492dd60c6" }],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "clutch-clips" }],
+  // Per-address limits (Cloudflare's built-in rate limiter; period must be 10 or 60 seconds).
+  "ratelimits": [
+    { "name": "API_LIMIT", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } },
+    { "name": "AUTH_LIMIT", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } }
+  ],
+  // Hourly housekeeping: expired free links and abandoned uploads.
+  "triggers": { "crons": ["17 * * * *"] },
+  "vars": {
+    "PUBLIC_URL": "https://cloud.kofifshang.dev",
+    "S3_BUCKET": "clutch-clips",
+    "S3_REGION": "auto",
+    "STRIPE_AUTOMATIC_TAX": "1",
+    "SMART_READ_MODEL": "claude-opus-5-5",
+    "VISION_MODEL": "claude-haiku-5-5",
+    "AI_DAILY_CAP": "3000"
+  },
+  "observability": { "enabled": true }
+}

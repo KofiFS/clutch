@@ -8,23 +8,23 @@ const today = () => new Date().toISOString().slice(0, 10)
  * Returns null when either is used up. `release()` hands the slot back when the request fails
  * before it cost anything (bad input).
  */
-export function takeAiSlot(kind, userId, limit) {
+export async function takeAiSlot(kind, userId, limit) {
   const day = today()
   const userKey = `${kind}:${userId}:${day}`
   const globalKey = `ai-total:${day}`
-  if (!counters.take(userKey, limit)) return null
-  if (!counters.take(globalKey, config.aiDailyCap)) {
-    counters.give(userKey)
+  if (!(await counters.take(userKey, limit))) return null
+  if (!(await counters.take(globalKey, config.aiDailyCap))) {
+    await counters.give(userKey)
     return null
   }
   let released = false
   return {
-    left: Math.max(0, limit - counters.used(userKey)),
-    release() {
+    left: Math.max(0, limit - (await counters.used(userKey))),
+    async release() {
       if (released) return
       released = true
-      counters.give(userKey)
-      counters.give(globalKey)
+      await counters.give(userKey)
+      await counters.give(globalKey)
     }
   }
 }

@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { CaptureSettings, Encoder } from '../../shared/types'
-import { detectEncoders, ffmpegPath, ffprobePath, lowerPriority, run } from './ffmpeg'
+import { detectEncoders, ffmpegPath, ffprobePath, inputQueueArgs, lowerPriority, run } from './ffmpeg'
 import { AppAudioSource } from './appAudio'
 
 const SEG_SECONDS = 2
@@ -79,6 +79,8 @@ export class ReplayBuffer extends EventEmitter<BufferEvents> {
   private triggerIds: string[] = []
   /** Audio track names of the current recording (track 1 is the mix). MPEG-TS drops them, so clips get them back on save. */
   private trackTitles: string[] = []
+  /** Queue options put before each live input; empty on FFmpeg 9.1+, which refuses them there (see inputQueueArgs). */
+  private inputQueue: string[] = []
   /** Mic sources skipped at start because the device is not plugged in. */
   missingSources: string[] = []
   private sysDb = -100
@@ -145,6 +147,7 @@ export class ReplayBuffer extends EventEmitter<BufferEvents> {
       a.onLog = (m) => this.emit('log', m)
       try { await a.listen(); this.appSources.set(src.id, a) } catch (e) { this.emit('log', `App audio for ${src.name} is unavailable: ${e instanceof Error ? e.message : String(e)}`) }
     }
+    this.inputQueue = await inputQueueArgs()
     const args = this.buildArgs(settings, this.encoder, settings.resolutionScale * fitScale)
     console.log('[ffmpeg]', args.join(' '))
 
@@ -362,16 +365,16 @@ export class ReplayBuffer extends EventEmitter<BufferEvents> {
       // Small capture buffer: by default DirectShow hands over mic audio in ~0.5 s chunks, and FFmpeg
       // holds the screen capture back while it waits for audio to keep the streams in step, so the
       // picture froze ~0.4 s every second. 20 ms chunks keep audio and video moving together.
-      inputs.push('-f', 'dshow', '-audio_buffer_size', '20', '-rtbufsize', '64M', '-thread_queue_size', '2048', '-i', `audio=${src.device}`)
+      inputs.push('-f', 'dshow', '-audio_buffer_size', '20', '-rtbufsize', '64M', ...this.inputQueue, '-i', `audio=${src.device}`)
     }
     const desktop = sources.find((x) => x.kind === 'desktop')
     if (desktop) {
       srcInput.push({ src: desktop, idx: srcInput.length })
-      inputs.push('-f', 's16le', '-ar', String(SYS_RATE), '-ac', String(SYS_CHANNELS), '-thread_queue_size', '2048', '-i', 'pipe:0')
+      inputs.push('-f', 's16le', '-ar', String(SYS_RATE), '-ac', String(SYS_CHANNELS), ...this.inputQueue, '-i', 'pipe:0')
     }
     for (const src of sources.filter((x) => x.kind === 'app')) {
       srcInput.push({ src, idx: srcInput.length })
-      inputs.push('-f', 's16le', '-ar', String(SYS_RATE), '-ac', String(SYS_CHANNELS), '-thread_queue_size', '2048', '-i', this.appSources.get(src.id)!.pipePath)
+      inputs.push('-f', 's16le', '-ar', String(SYS_RATE), '-ac', String(SYS_CHANNELS), ...this.inputQueue, '-i', this.appSources.get(src.id)!.pipePath)
     }
     this.triggerIds = sources.filter((x) => x.kind === 'mic' && x.trigger !== false).map((x) => x.id)
     this.sourceLevels = {}

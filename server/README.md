@@ -1,15 +1,19 @@
-# Clutch cloud server
+# Clutch Cloud
 
-The small backend behind Clutch's optional cloud features. The desktop app works fully without it;
-you only need it for **sign-in, share links, cloud storage, auto-upload accounts, Clutch Pro and
-the sponsored-card feed**.
+The backend behind Clutch's optional cloud features. The desktop app works fully without it; you
+only need it for **sign-in, share links, cloud storage, auto-upload accounts, Clutch Pro and the
+sponsored-card feed**.
 
-No npm dependencies: plain Node (22.13 or newer) with the built-in `http`, `sqlite` and `crypto`.
+It runs on **Cloudflare**: a Worker for the API and share pages, **D1** for accounts and clips,
+**R2** for the video files. All three have free tiers and then charge by use, and R2 has no download
+fees, so watching a share link costs nothing. Live at `https://cloud.kofifshang.dev`.
 
 ```bash
 cd server
-cp .env.example .env    # then fill it in
-npm start
+npm install
+cp .dev.vars.example .dev.vars   # local settings; DEV_LOGIN=1 gives a type-your-name sign-in
+npm run dev                      # http://127.0.0.1:8787, with local D1 and R2
+npm test                         # security and payment tests against a throwaway local Worker
 ```
 
 ## What it does
@@ -17,56 +21,71 @@ npm start
 | Endpoint | Purpose |
 |---|---|
 | `GET /auth/providers` | Which sign-in buttons the app should show |
-| `GET /auth/:provider/start?redirect=…` | Starts Discord / Google (YouTube) / Twitch sign-in. Only `http://127.0.0.1:<port>` redirects are accepted, so tokens only ever go back to the app on the same PC |
+| `GET /auth/:provider/start?redirect=…` | Starts Discord / Google / Twitch sign-in. Only `http://127.0.0.1:<port>` redirects are accepted |
+| `POST /auth/exchange` | The app swaps the one-time code the browser brought back for its session token |
 | `GET /api/me` | Account, plan, features, cloud usage |
+| `POST /api/sessions/revoke` | Sign out everywhere (the app calls it on sign-out) |
 | `POST /api/clips` → upload → `POST /api/clips/:id/complete` | Cloud upload with quota and per-clip size checks |
-| `GET /s/:id` | Public watch page with Open Graph video tags, so links play inline in Discord |
-| `POST /api/billing/checkout`, `/api/billing/portal`, `/webhooks/stripe` | Clutch Pro via Stripe |
-| `GET /api/ads?placement=home` | Sponsored cards from `ads.json` (no tracking, aggregate impression/click counts only) |
+| `GET /s/:id`, `/media/:id/video.mp4` | Public watch page (plays inline in Discord) and the video, with Range support |
+| `POST /api/billing/checkout`, `/api/billing/portal`, `/webhooks/stripe` | Clutch Pro via Stripe, with Stripe Tax |
+| `GET /api/ads?placement=home` | Sponsored cards from `ads.json` (no tracking, aggregate counts only) |
 
-Plans and limits live in `src/plans.mjs`. Free share links expire after 30 days; an hourly job
-deletes expired links and abandoned uploads.
+Plans and limits live in `src/plans.mjs`. Free share links expire after 30 days; an hourly cron
+deletes expired links and abandoned uploads. Each address gets 120 API calls and 20 sign-in calls a
+minute (`ratelimits` in `wrangler.jsonc`).
 
-## Setting up sign-in
+Uploads up to 95 MB go through the Worker with a one-time link. Bigger ones (Pro allows 1 GB, past
+the Worker's request limit) go straight to R2 with a presigned link, which needs an R2 API token.
 
-Create an OAuth app for each provider you want and set its redirect URL to
-`PUBLIC_URL/auth/<provider>/callback`:
+## First deploy
 
-- **Discord** – discord.com/developers/applications → OAuth2. Scopes: `identify email`.
-- **Google / YouTube** – console.cloud.google.com → Credentials → OAuth client (Web application).
-  Scopes: `openid email profile`. (YouTube uploads are a separate, per-user connection in the app.)
-- **Twitch** – dev.twitch.tv/console → Register application.
+1. `npx wrangler login`
+2. `npx wrangler d1 create clutch-cloud`, then put the `database_id` it prints into `wrangler.jsonc`.
+3. `npx wrangler r2 bucket create clutch-clips` (R2 must be turned on in the dashboard first).
+4. Secrets, one at a time (each asks for the value; nothing goes in a file):
+   `npx wrangler secret put JWT_SECRET` (64+ random characters), then the sign-in, Stripe and R2
+   values below as you set them up.
+5. `npm run deploy`. The custom domain `cloud.kofifshang.dev` is created on the first deploy.
+6. In the desktop app, set `OFFICIAL_CLOUD_URL` in `src/shared/types.ts` to the address and ship an update.
 
-Put the client id and secret in `.env`. `DEV_LOGIN=1` adds a type-your-name test login; never enable
-it on a public server.
+The database tables are created on the first request, so there is no migration step.
 
-## Storage
+## Sign-in
 
-- `STORAGE=local` keeps files in `DATA_DIR/files`. Fine for testing or a small VPS.
-- `STORAGE=s3` works with any S3-compatible bucket. **Cloudflare R2 is recommended** because it
-  charges nothing for downloads, which is most of a share link's cost. The server only hands out
-  short-lived presigned URLs; video bytes go straight between the app/viewer and the bucket.
-  The S3 driver is implemented with SigV4 presigning but has not yet been run against a live bucket.
+Create an OAuth app for each provider and set its redirect URL to `PUBLIC_URL/auth/<provider>/callback`:
 
-## Subscriptions
+- **Discord**: discord.com/developers/applications → OAuth2. Scopes `identify email`.
+  Secrets `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`.
+- **Google / YouTube**: console.cloud.google.com → Credentials → OAuth client (Web application).
+  Add `PUBLIC_URL/auth/youtube/callback` too for one-click YouTube. `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`.
+- **Twitch**: dev.twitch.tv/console → Register application. `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET`.
 
-1. Create a product "Clutch Pro" with a recurring price in Stripe; put its price id in `STRIPE_PRICE_ID`.
-2. Add a webhook endpoint `PUBLIC_URL/webhooks/stripe` for `checkout.session.completed`,
-   `customer.subscription.updated` and `customer.subscription.deleted`; put its signing secret in
-   `STRIPE_WEBHOOK_SECRET`.
-3. Enable the Billing Portal in Stripe so "Manage subscription" works.
+`DEV_LOGIN=1` adds a type-your-name test login. It refuses to run unless `PUBLIC_URL` is a
+127.0.0.1/localhost address, and those routes only answer requests from the same PC.
 
-## Deploying
+## Subscriptions (Clutch Pro)
 
-Any host that runs Node 22 works (a small VPS, Fly.io, Railway, Render). Put it behind HTTPS, set
-`PUBLIC_URL` to the public address, set a long random `JWT_SECRET`, and keep `DATA_DIR` on a
-persistent disk (it holds the SQLite database). Then set `OFFICIAL_CLOUD_URL` in
-`src/shared/types.ts` of the desktop app to that address before building the installer.
+1. Stripe → Product catalog → "Clutch Pro", recurring monthly price ($4.99, *tax included in price*).
+   Secret `STRIPE_PRICE_ID` = the price id (`price_…`).
+2. Stripe → Tax: set your business address and turn on Stripe Tax. Checkout then adds or includes VAT
+   and sales tax from the buyer's address. Set the var `STRIPE_AUTOMATIC_TAX=0` to switch it off.
+3. Stripe → Developers → Webhooks → endpoint `PUBLIC_URL/webhooks/stripe` with events
+   `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`.
+   Secret `STRIPE_WEBHOOK_SECRET` = its signing secret (`whsec_…`).
+4. Stripe → Settings → Billing → Customer portal: turn it on, so "Manage subscription" works.
+5. Secret `STRIPE_SECRET_KEY` (`sk_live_…`, or a restricted key with Checkout, Customer portal and
+   Customers write access).
 
-## Smart read (settings import)
+Test the whole flow in Stripe's test mode first (`sk_test_…` keys in `.dev.vars`, card 4242 4242 4242 4242).
 
-`POST /api/import/read` reads screenshots of another recorder's settings with Claude for signed-in
-users (the app tries Windows' offline text recognition first and only offers this when that comes up
-short). Set `ANTHROPIC_API_KEY` to turn it on; `SMART_READ_MODEL` picks the model. Limits come from
-`smartReadsPerDay` in `src/plans.mjs` (3 on Free, 25 on Pro). This feature adds the server's only
-dependencies (`@anthropic-ai/sdk`, `zod`), so run `npm install` in `server/` before starting it.
+## Large uploads (R2 API token)
+
+R2 → Manage API tokens → create a token with **Object Read & Write** on `clutch-clips`. Secrets
+`S3_ENDPOINT` (`https://<account-id>.r2.cloudflarestorage.com`), `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`.
+Without it, clips over 95 MB can't be uploaded (Free's limit is 100 MB, so this mainly matters for Pro).
+
+## AI features (optional)
+
+`ANTHROPIC_API_KEY` turns on smart read (settings import) and screen watching for signed-in users
+without their own key. Limits are in `src/plans.mjs` (screen checks 60/day Free, 800/day Pro; smart
+reads 3/day Free, 25/day Pro) and `AI_DAILY_CAP` caps the whole server.

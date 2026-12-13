@@ -80,6 +80,27 @@ export async function detectEncoders(): Promise<EncoderInfo> {
   return cached
 }
 
+/**
+ * Input queue options for the live inputs (mics, system and app audio pipes), placed before each -i.
+ * FFmpeg up to 9.0 accepts -thread_queue_size as an input option (a bigger demuxer queue so bursty
+ * audio never blocks the capture). FFmpeg 9.1 (and master since 2026-10-15) made it output-only,
+ * and passing it before an input fails the whole recording with "Error parsing options for input file".
+ * So probe this ffmpeg once: keep the option where it is accepted, drop it where it is refused.
+ * Only an explicit refusal of this option drops it; a probe that fails for another reason keeps it.
+ */
+const INPUT_QUEUE = ['-thread_queue_size', '2048']
+const inputQueueCache = new Map<string, Promise<string[]>>()
+export function inputQueueArgs(): Promise<string[]> {
+  const bin = ffmpegPath()
+  let p = inputQueueCache.get(bin)
+  if (!p) {
+    p = run(bin, ['-hide_banner', '-loglevel', 'error', ...INPUT_QUEUE, '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', '0.05', '-f', 'null', '-'], { timeoutMs: 15_000 })
+      .then((r) => (r.code !== 0 && /thread_queue_size/.test(r.stderr) ? [] : INPUT_QUEUE))
+    inputQueueCache.set(bin, p)
+  }
+  return p
+}
+
 /** Enumerate DirectShow audio capture devices (microphones, virtual cables, Stereo Mix). */
 export async function listAudioDevices(): Promise<string[]> {
   const { stderr } = await run(ffmpegPath(), ['-hide_banner', '-list_devices', 'true', '-f', 'dshow', '-i', 'dummy'], { timeoutMs: 15_000 })

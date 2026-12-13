@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, Cloud, Crown, Gamepad2, Loader2, LogOut, MessageSquare, Sparkles, Twitch, UserRound, X, Youtube } from 'lucide-react'
 import type { AdCard } from '../../../shared/types'
-import { PLAN_ROWS } from '../../../shared/types'
+import { OFFICIAL_CLOUD_URL, PLAN_ROWS } from '../../../shared/types'
 import { fmtBytes, useStore } from '../lib/store'
 import { Badge, Field, Modal, Progress, Section, Toggle } from './ui'
 import { useToast } from './Toasts'
@@ -76,6 +76,11 @@ export function ProDialog() {
   const { proOpen, setProOpen, account, signIn } = useStore()
   const toast = useToast()
   const isPro = account.plan?.id === 'pro'
+  // Asked each time the page opens: the server sells Pro once it has live payment keys.
+  const [onSale, setOnSale] = useState<boolean | null>(null)
+  useEffect(() => { if (proOpen) { setOnSale(null); void window.cf.account.proOnSale().then(setOnSale) } }, [proOpen, account.serverUrl])
+  // Pro is a cloud plan: with no cloud server there is nothing to buy, so the page never shows.
+  if (!account.serverUrl) return null
   const upgrade = async () => {
     if (!account.signedIn) { setProOpen(false); signIn('Sign in first, then you can upgrade to Pro.'); return }
     try { await window.cf.account.checkout(); toast.push({ kind: 'info', title: 'Checkout opened in your browser', body: 'Your plan updates here as soon as payment goes through.' }) }
@@ -107,11 +112,20 @@ export function ProDialog() {
           </div>
         </div>
         <div className="flex items-center justify-between">
-          <p className="text-xs text-ink-3">Cancel any time. Your clips on your PC are never affected.</p>
+          <p className="text-xs text-ink-3">
+            Cancel any time. Your clips on your PC are never affected.
+            {onSale && account.serverUrl === OFFICIAL_CLOUD_URL && (
+              <> Paying means you agree to the <button className="underline hover:text-ink-2" onClick={() => void window.cf.system.openExternal('https://kofifshang.dev/clutch/terms')}>terms</button>.</>
+            )}
+          </p>
           {isPro ? (
             <button className="btn" onClick={() => void window.cf.account.portal()}>Manage subscription</button>
           ) : (
-            <button className="btn-primary px-6" onClick={() => void upgrade()} disabled={!!account.signedIn && account.billing?.enabled === false} title={account.billing?.enabled === false ? 'Payments are not set up on this server yet' : ''}><Sparkles size={16} /> Upgrade to Pro</button>
+            onSale === false ? (
+              <button className="btn px-6" disabled title="Pro isn't on sale yet. Everything else in Clutch works now.">Coming soon</button>
+            ) : (
+              <button className="btn-primary px-6" onClick={() => void upgrade()} disabled={onSale === null}><Sparkles size={16} /> Upgrade to Pro</button>
+            )
           )}
         </div>
       </div>
@@ -128,7 +142,7 @@ export function AccountSection() {
   const cap = account.plan?.storageBytes ?? 0
   const isPro = account.plan?.id === 'pro'
   return (
-    <Section title="Account" icon={<UserRound size={16} />} desc="Only needed for cloud features: share links, cloud storage, auto-uploads and Pro. Recording works without it." right={isPro ? <Badge tone="warn"><Crown size={11} /> Pro</Badge> : account.signedIn ? <Badge>Free</Badge> : undefined}>
+    <Section title="Account" icon={<UserRound size={16} />} desc={`Only needed for cloud features: share links, cloud storage${account.serverUrl ? ', auto-uploads and Pro' : ' and auto-uploads'}. Recording works without it.`} right={isPro ? <Badge tone="warn"><Crown size={11} /> Pro</Badge> : account.signedIn ? <Badge>Free</Badge> : undefined}>
       {account.signedIn && account.user ? (
         <div className="space-y-4">
           <div className="flex items-center gap-4">
@@ -155,7 +169,7 @@ export function AccountSection() {
               [<Cloud size={15} key="c" />, 'Share links that play right in Discord and browsers'],
               [<Gamepad2 size={15} key="g" />, 'Cloud space for your best clips (2 GB free)'],
               [<Youtube size={15} key="y" />, 'Scheduled auto-uploads'],
-              [<Crown size={15} key="p" />, 'Clutch Pro: 100 GB, links that never expire, no sponsors']
+              ...(account.serverUrl ? [[<Crown size={15} key="p" />, 'Clutch Pro: 100 GB, links that never expire, no sponsors']] : [])
             ].map(([icon, text], i) => <li key={i} className="flex items-center gap-2.5"><span className="text-accent">{icon}</span>{text}</li>)}
           </ul>
           {account.serverUrl ? <ProviderButtons /> : <p className="text-sm text-ink-3">Cloud is not set up in this build yet. If you run your own Clutch server, enter it below.</p>}

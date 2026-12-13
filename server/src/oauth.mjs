@@ -89,5 +89,6 @@ export async function finish(provider, code) {
   return users.upsert({ provider, ...prof })
 }
 
-export const sessionToken = (user) => sign({ sub: user.id }, { kind: 'session', ttlSeconds: 60 * 86400 })
+/** `v` ties the token to the account's token_version, so "sign out everywhere" can cancel it. */
+export const sessionToken = (user) => sign({ sub: user.id, v: user.token_version ?? 0 }, { kind: 'session', ttlSeconds: 60 * 86400 })
 export const isProvider = (p) => p === 'dev' ? config.devLogin : !!PROVIDERS[p] && !!config.providers[p]?.id

@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { expect, goTo, test } from './fixtures'
+import { expect, goTo, launch, test } from './fixtures'
 
 type CF = Window & { cf: any }
 
@@ -195,5 +195,47 @@ test.describe('your cloud', () => {
     await page.getByRole('button', { name: 'Open ACE on Haven' }).click()
     await page.getByRole('button', { name: /^share$/i }).click()
     await expect(page.getByRole('button', { name: /Save to my cloud/ })).toBeVisible()
+  })
+})
+
+test.describe('no cloud server', () => {
+  test('Pro is never offered, since there is nothing to buy', async ({ clutch }) => {
+    const { page } = clutch
+    // The built-in sponsored cards never include the Pro card.
+    const ids = await page.evaluate(async () => {
+      const seen = new Set<string>()
+      for (let i = 0; i < 40; i++) for (const a of await (window as CF).cf.ads.get(i % 2 ? 'home' : 'library')) seen.add(a.id)
+      return [...seen]
+    })
+    expect(ids).not.toContain('pro-upgrade')
+    // Settings → Account and the search palette don't mention Pro.
+    await goTo(page, 'Settings')
+    await expect(page.getByText('Cloud is not set up in this build yet.', { exact: false })).toBeVisible()
+    await expect(page.getByText(/Clutch Pro/)).toHaveCount(0)
+    await page.keyboard.press('Control+k')
+    const search = page.getByPlaceholder('Search settings, clips, games, actions…')
+    await expect(search).toBeVisible()
+    await search.fill('pro')
+    await expect(page.getByText('Per-game profiles')).toBeVisible() // the palette is open and searching
+    await expect(page.getByText('Account & Clutch Pro')).toHaveCount(0)
+  })
+})
+
+test.describe('updating from 0.1.9', () => {
+  test('an empty server address saved by 0.1.9 becomes the official server once', async ({ world }) => {
+    // 0.1.9 saved serverUrl '' because there was no server yet, and had no officialSet.
+    const file = path.join(world.userData, 'settings.json')
+    const old = JSON.parse(fs.readFileSync(file, 'utf8'))
+    old.cloud = { serverUrl: '', backupFavorites: false }
+    fs.writeFileSync(file, JSON.stringify(old))
+    const first = await launch(world)
+    const s = await first.page.evaluate(() => (window as CF).cf.settings.get())
+    expect(s.cloud.serverUrl).toBe('https://cloud.kofifshang.dev')
+    // Clearing it on purpose sticks across a restart.
+    await first.page.evaluate((c) => (window as CF).cf.settings.set({ cloud: { ...c, serverUrl: '' } }), s.cloud)
+    await first.app.close()
+    const second = await launch(world)
+    expect((await second.page.evaluate(() => (window as CF).cf.settings.get())).cloud.serverUrl).toBe('')
+    await second.app.close()
   })
 })

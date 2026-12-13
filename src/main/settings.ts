@@ -1,7 +1,7 @@
 import { app, safeStorage } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import { DEFAULT_SETTINGS, type AudioSource, type Settings } from '../shared/types'
+import { DEFAULT_SETTINGS, OFFICIAL_CLOUD_URL, type AudioSource, type Settings } from '../shared/types'
 
 /**
  * Settings fields that are secrets. They are kept out of settings.json (plain text that any program
@@ -48,6 +48,8 @@ export class SettingsStore {
     try {
       const raw = JSON.parse(fs.readFileSync(this.file, 'utf8'))
       data = deepMerge(structuredClone(DEFAULT_SETTINGS), raw) as Settings
+      // Saved before the official server existed (0.1.9 and older): an empty address meant "none yet".
+      if (raw?.cloud?.serverUrl === '' && raw.cloud.officialSet === undefined) data.cloud = { ...data.cloud, serverUrl: OFFICIAL_CLOUD_URL, officialSet: true }
     } catch {
       data = structuredClone(DEFAULT_SETTINGS)
     }
